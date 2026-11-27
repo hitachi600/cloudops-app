@@ -84,9 +84,10 @@ def test_ready_endpoint_healthy(client):
 
 
 def test_metrics_endpoint_exposes_prometheus_metrics(client):
-    """GET /metrics should return Prometheus text metrics after traffic."""
+    """GET /metrics should expose request, error, latency, uptime, and version metrics."""
     client.get("/")
     client.get("/health")
+    client.get("/missing-route")
 
     response = client.get("/metrics")
     assert response.status_code == 200
@@ -95,8 +96,12 @@ def test_metrics_endpoint_exposes_prometheus_metrics(client):
     assert "http_requests_total" in body
     assert 'endpoint="/"' in body
     assert 'endpoint="/health"' in body
+    assert "cloudops_http_errors_total" in body
+    assert 'status="404"' in body
     assert "http_request_duration_seconds" in body
     assert "cloudops_app_up 1.0" in body
+    assert "cloudops_app_uptime_seconds" in body
+    assert 'cloudops_app_info{environment="test",service="cloudops-api",version="0.1.0-test"} 1.0' in body
 
 
 def test_unknown_route_returns_json_404(client):
