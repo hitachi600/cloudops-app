@@ -1,0 +1,15 @@
+# ==============================================================================
+# Trivy configuration for CloudOps (used locally and in GitHub Actions CI)
+# ==============================================================================
+severity:
+  - HIGH
+  - CRITICAL
+
+vulnerability:
+  ignore-unfixed: true
+
+scan:
+  skip-dirs:
+    - .venv
+    - .git
+    - .terraform
