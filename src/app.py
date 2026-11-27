@@ -1,6 +1,7 @@
 """CloudOps Sample Flask API with Health Checks, Structured Logging, and Prometheus Metrics."""
 
 from datetime import datetime, timezone
+import html
 import json
 import logging
 import os
@@ -115,22 +116,104 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
         return response
 
+    def _status_payload() -> dict[str, Any]:
+        return {
+            "service": app.config["APP_NAME"],
+            "version": app.config["APP_VERSION"],
+            "environment": app.config["ENVIRONMENT"],
+            "status": "running" if app.config["APP_HEALTHY"] else "degraded",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "endpoints": ["/", "/api/status", "/health", "/ready", "/metrics"],
+        }
+
     @app.get("/")
-    def index() -> tuple[Response, int]:
-        """Homepage / service status endpoint."""
-        return (
-            jsonify(
-                {
-                    "service": app.config["APP_NAME"],
-                    "version": app.config["APP_VERSION"],
-                    "environment": app.config["ENVIRONMENT"],
-                    "status": "running",
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "endpoints": ["/", "/health", "/ready", "/metrics"],
-                }
-            ),
-            200,
-        )
+    def index() -> Response | tuple[Response, int]:
+        """Homepage: serves an interactive status UI to browsers and JSON to API clients."""
+        accept_header = request.headers.get("Accept", "")
+        if "text/html" in accept_header and request.accept_mimetypes.best_match(["text/html", "application/json"]) == "text/html":
+            payload = _status_payload()
+            svc_name = html.escape(str(payload["service"]))
+            svc_ver = html.escape(str(payload["version"]))
+            svc_env = html.escape(str(payload["environment"]))
+            html_page = f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CloudOps Platform – Live Service Dashboard</title>
+  <style>
+    :root {{ --bg:#0b1220; --card:#121b2e; --border:#24324d; --text:#e6edf7; --muted:#9fb0cc; --green:#22c55e; --blue:#38bdf8; --red:#ef4444; }}
+    * {{ box-sizing:border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }}
+    body {{ margin:0; background:var(--bg); color:var(--text); padding:28px; }}
+    .wrap {{ max-width:960px; margin:0 auto; }}
+    .hdr {{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:20px; }}
+    .badge {{ padding:6px 12px; border-radius:999px; font-weight:600; font-size:13px; background:rgba(34,197,94,.15); color:var(--green); border:1px solid rgba(34,197,94,.4); }}
+    .grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:14px; margin-bottom:20px; }}
+    .card {{ background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }}
+    .lbl {{ color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.05em; }}
+    .val {{ font-size:20px; font-weight:700; margin-top:6px; }}
+    .btns {{ display:flex; flex-wrap:wrap; gap:10px; margin-top:12px; }}
+    a.btn, button.btn {{ background:#1b2842; color:var(--text); border:1px solid var(--border); padding:9px 14px; border-radius:8px; text-decoration:none; cursor:pointer; font-size:14px; }}
+    a.btn:hover, button.btn:hover {{ border-color:var(--blue); color:var(--blue); }}
+    pre {{ background:#070c16; border:1px solid var(--border); border-radius:10px; padding:14px; overflow:auto; max-height:280px; color:#b7f0c9; font-size:13px; }}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hdr">
+      <div>
+        <h1 style="margin:0;font-size:26px;">CloudOps GitOps Platform</h1>
+        <p style="margin:4px 0 0;color:var(--muted);">Production-grade Kubernetes &amp; GitOps Delivery Demo</p>
+      </div>
+      <span class="badge" id="healthBadge">Checking health...</span>
+    </div>
+    <div class="grid">
+      <div class="card"><div class="lbl">Service</div><div class="val">{svc_name}</div></div>
+      <div class="card"><div class="lbl">Deployed Version</div><div class="val">{svc_ver}</div></div>
+      <div class="card"><div class="lbl">Environment</div><div class="val">{svc_env}</div></div>
+      <div class="card"><div class="lbl">Readiness Probe</div><div class="val" id="readyVal">Checking...</div></div>
+    </div>
+    <div class="card" style="margin-bottom:20px;">
+      <div class="lbl">Interactive Endpoints &amp; Platform UIs</div>
+      <div class="btns">
+        <button class="btn" onclick="probe('/api/status')">Test /api/status (JSON)</button>
+        <button class="btn" onclick="probe('/health')">Test /health</button>
+        <button class="btn" onclick="probe('/ready')">Test /ready</button>
+        <button class="btn" onclick="probe('/metrics')">Preview /metrics (Prometheus)</button>
+        <a class="btn" href="http://127.0.0.1:30300" target="_blank">Open Grafana UI (:30300)</a>
+      </div>
+      <pre id="out">Click any endpoint button above to inspect live response...</pre>
+    </div>
+  </div>
+  <script>
+    async function probe(path) {{
+      const res = await fetch(path);
+      const txt = await res.text();
+      document.getElementById('out').textContent = 'HTTP ' + res.status + ' ' + path + '\\n\\n' + txt;
+    }}
+    async function refreshStatus() {{
+      try {{
+        const h = await fetch('/health');
+        const hb = document.getElementById('healthBadge');
+        hb.textContent = h.ok ? 'HEALTHY (200 OK)' : 'UNHEALTHY (' + h.status + ')';
+        if (!h.ok) {{ hb.style.color = 'var(--red)'; }}
+        const r = await fetch('/ready');
+        document.getElementById('readyVal').textContent = r.ok ? 'Ready (200)' : 'Not Ready (' + r.status + ')';
+      }} catch (e) {{}}
+    }}
+    refreshStatus();
+    probe('/api/status');
+  </script>
+</body>
+</html>"""
+            return Response(html_page, status=200, mimetype="text/html")
+
+        return jsonify(_status_payload()), 200
+
+    @app.get("/api/status")
+    def api_status() -> tuple[Response, int]:
+        """Explicit JSON status endpoint."""
+        return jsonify(_status_payload()), 200
 
     @app.get("/health")
     def health() -> tuple[Response, int]:

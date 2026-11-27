@@ -21,7 +21,7 @@ def client():
 
 
 def test_index_returns_service_status(client):
-    """GET / should return 200 with expected service metadata."""
+    """GET / should return 200 JSON with expected service metadata for API clients."""
     response = client.get("/")
     assert response.status_code == 200
 
@@ -31,7 +31,25 @@ def test_index_returns_service_status(client):
     assert payload["environment"] == "test"
     assert payload["status"] == "running"
     assert "/health" in payload["endpoints"]
+    assert "/api/status" in payload["endpoints"]
     assert "/metrics" in payload["endpoints"]
+
+
+def test_index_returns_html_ui_for_browser(client):
+    """GET / should return an HTML status UI when requested by a browser."""
+    response = client.get("/", headers={"Accept": "text/html,application/xhtml+xml"})
+    assert response.status_code == 200
+    assert "text/html" in response.content_type
+    body = response.get_data(as_text=True)
+    assert "CloudOps GitOps Platform" in body
+    assert "/api/status" in body
+
+
+def test_api_status_returns_json(client):
+    """GET /api/status should always return JSON service metadata."""
+    response = client.get("/api/status", headers={"Accept": "text/html"})
+    assert response.status_code == 200
+    assert response.get_json()["service"] == "cloudops-api"
 
 
 def test_health_endpoint_healthy(client):
