@@ -1,0 +1,19 @@
+# Exclude local development, VCS, and test artifacts from Docker build context
+.git/
+.github/
+.gitignore
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+tests/
+.env
+.env.*
+*.pem
+*.key
+README.md
+Dockerfile
+.dockerignore
