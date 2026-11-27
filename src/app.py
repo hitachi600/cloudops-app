@@ -15,6 +15,7 @@ from prometheus_client import (
     Counter,
     Gauge,
     Histogram,
+    ProcessCollector,
     generate_latest,
 )
 
@@ -61,10 +62,18 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     # Create a dedicated Prometheus registry per app instance so multiple app
     # instances created during tests do not collide on global metric names.
     registry = CollectorRegistry()
+    ProcessCollector(registry=registry)
+    app_start_time = time.monotonic()
 
     request_counter = Counter(
         "http_requests_total",
         "Total number of HTTP requests handled by the CloudOps API",
+        ["method", "endpoint", "status"],
+        registry=registry,
+    )
+    error_counter = Counter(
+        "cloudops_http_errors_total",
+        "Total number of HTTP 4xx and 5xx error responses",
         ["method", "endpoint", "status"],
         registry=registry,
     )
@@ -80,6 +89,23 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         registry=registry,
     )
     app_up_gauge.set(1 if app.config["APP_HEALTHY"] else 0)
+
+    app_uptime_gauge = Gauge(
+        "cloudops_app_uptime_seconds",
+        "Seconds since this CloudOps application instance started",
+        registry=registry,
+    )
+    app_info_gauge = Gauge(
+        "cloudops_app_info",
+        "Static application build and runtime metadata (value is always 1)",
+        ["service", "version", "environment"],
+        registry=registry,
+    )
+    app_info_gauge.labels(
+        service=str(app.config["APP_NAME"]),
+        version=str(app.config["APP_VERSION"]),
+        environment=str(app.config["ENVIRONMENT"]),
+    ).set(1)
 
     @app.before_request
     def start_timer() -> None:
@@ -100,6 +126,12 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 endpoint=endpoint,
                 status=str(response.status_code),
             ).inc()
+            if response.status_code >= 400:
+                error_counter.labels(
+                    method=request.method,
+                    endpoint=endpoint,
+                    status=str(response.status_code),
+                ).inc()
             request_latency.labels(method=request.method, endpoint=endpoint).observe(elapsed)
 
             log_record = {
@@ -255,6 +287,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.get("/metrics")
     def metrics() -> Response:
         """Expose Prometheus metrics in the standard text exposition format."""
+        app_uptime_gauge.set(round(time.monotonic() - app_start_time, 3))
         return Response(generate_latest(registry), mimetype=CONTENT_TYPE_LATEST)
 
     @app.errorhandler(404)
