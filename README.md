@@ -6,10 +6,11 @@ A lightweight, production-structured Python **Flask API** designed for the **Clo
 
 | Endpoint | Method | Purpose |
 | :--- | :--- | :--- |
-| `/` | `GET` | Service status, version, environment, and available endpoints |
+| `/` | `GET` | Browser status dashboard (`Accept: text/html`) or JSON status for API clients |
+| `/api/status` | `GET` | Explicit JSON service status, version, and environment |
 | `/health` | `GET` | Liveness check (`200` when healthy, `503` when `APP_HEALTHY=false`) |
 | `/ready` | `GET` | Readiness check (`200` when ready, `503` otherwise) |
-| `/metrics` | `GET` | Prometheus metrics (`http_requests_total`, `http_request_duration_seconds`, `cloudops_app_up`) |
+| `/metrics` | `GET` | Prometheus metrics (`http_requests_total`, `cloudops_http_errors_total`, `http_request_duration_seconds`, `cloudops_app_up`, `cloudops_app_uptime_seconds`, `cloudops_app_info`, `process_*`) |
 
 ## Local Development Setup
 
