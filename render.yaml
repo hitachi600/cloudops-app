@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: cloudops-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: APP_NAME
+        value: cloudops-api
+      - key: APP_VERSION
+        value: sha-7ddccc4
+      - key: ENVIRONMENT
+        value: render-live
+      - key: APP_HEALTHY
+        value: "true"
